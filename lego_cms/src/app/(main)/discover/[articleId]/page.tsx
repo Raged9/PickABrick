@@ -4,11 +4,15 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'next/navigation'; 
 import { Container, Row, Col, Badge, Button, Spinner, Form } from 'react-bootstrap';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCalendar, faUser, faArrowLeft, faEye, faHeart, faComment, faVideo, faPlay } from '@fortawesome/free-solid-svg-icons';
+import { faCalendar, faUser, faArrowLeft, faEye, faHeart, faComment, faVideo } from '@fortawesome/free-solid-svg-icons';
+import { faHeart as faHeartRegular } from '@fortawesome/free-regular-svg-icons';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useAuth } from '../../contexts/AuthContext';
-import VideoThumbnailPlayer, { getYouTubeVideoId, isDirectVideoFile, isArticleVideo } from '@/component/VideoThumbnailPlayer';
+import { getYouTubeVideoId, isDirectVideoFile, isArticleVideo } from '@/component/VideoThumbnailPlayer';
+
+// Simpan ID artikel yang sudah di-like oleh guest di memori JS (reset otomatis saat halaman di-refresh)
+const guestLikedArticles = new Set<string>();
 
 interface ArticleComment {
   _id?: string;
@@ -39,10 +43,12 @@ export default function ArticleDetailPage() {
 
   const [article, setArticle] = useState<Article | null>(null);
   const [loading, setLoading] = useState(true);
-  const [showComments, setShowComments] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [submittingComment, setSubmittingComment] = useState(false);
+  const [hasLikedAsGuest, setHasLikedAsGuest] = useState(false);
+  const [isLiking, setIsLiking] = useState(false);
   const hasViewedRef = useRef<string | null>(null);
+  const commentsSectionRef = useRef<HTMLDivElement | null>(null);
 
   const API_URL = process.env.NEXT_PUBLIC_API_URL;
   const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL;
@@ -54,7 +60,10 @@ export default function ArticleDetailPage() {
   };
 
   useEffect(() => {
-    if (!articleId || hasViewedRef.current === String(articleId)) return;
+    if (!articleId) return;
+    setHasLikedAsGuest(guestLikedArticles.has(String(articleId)));
+
+    if (hasViewedRef.current === String(articleId)) return;
     hasViewedRef.current = String(articleId);
 
     const fetchArticle = async () => {
@@ -86,7 +95,19 @@ export default function ArticleDetailPage() {
   }, [articleId]);
 
   const handleLike = async () => {
-    if (!article) return;
+    if (!article || isLiking) return;
+
+    // Cegah guest/anonymous melakukan spam like (hanya bisa sekali di memori sampai page di-refresh)
+    if (!user && (hasLikedAsGuest || guestLikedArticles.has(article._id))) {
+      return;
+    }
+
+    setIsLiking(true);
+    if (!user) {
+      guestLikedArticles.add(article._id);
+      setHasLikedAsGuest(true);
+    }
+
     try {
       const res = await fetch(`${API_URL}/articles/${article._id}/like`, {
         method: 'POST',
@@ -96,10 +117,23 @@ export default function ArticleDetailPage() {
       if (res.ok) {
         const updated = await res.json();
         setArticle(updated);
+      } else if (!user) {
+        guestLikedArticles.delete(article._id);
+        setHasLikedAsGuest(false);
       }
     } catch (error) {
       console.error('Error liking article:', error);
+      if (!user) {
+        guestLikedArticles.delete(article._id);
+        setHasLikedAsGuest(false);
+      }
+    } finally {
+      setIsLiking(false);
     }
+  };
+
+  const scrollToComments = () => {
+    commentsSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
   const handleCommentSubmit = async (e: React.FormEvent) => {
@@ -157,6 +191,8 @@ export default function ArticleDetailPage() {
   const coverUrl = getMediaUrl(article.thumbnail);
   const effectiveVideoUrl = article.videoUrl || (isDirectVideoFile(coverUrl) ? coverUrl : '');
   const ytId = effectiveVideoUrl ? getYouTubeVideoId(effectiveVideoUrl) : null;
+  const isLiked = user ? Boolean(article.likedBy?.includes(user.id)) : hasLikedAsGuest;
+  const isGuestLikeLocked = !user && hasLikedAsGuest;
 
   return (
     <main>
@@ -205,18 +241,30 @@ export default function ArticleDetailPage() {
                   </div>
                   <div
                     className="d-flex align-items-center"
-                    style={{ cursor: 'pointer' }}
+                    style={{
+                      cursor: isGuestLikeLocked || isLiking ? 'default' : 'pointer',
+                      opacity: isLiking ? 0.7 : 1,
+                    }}
                     onClick={handleLike}
-                    title="Click to Like"
+                    title={
+                      isGuestLikeLocked
+                        ? 'You already liked this article'
+                        : isLiked
+                          ? 'Click to Unlike'
+                          : 'Click to Like'
+                    }
                   >
-                    <FontAwesomeIcon icon={faHeart} className="me-2 text-danger" />
+                    <FontAwesomeIcon
+                      icon={isLiked ? faHeart : faHeartRegular}
+                      className="me-2 text-danger"
+                    />
                     <span>{article.likes ?? 0}</span>
                   </div>
                   <div
                     className="d-flex align-items-center"
                     style={{ cursor: 'pointer' }}
-                    onClick={() => setShowComments(!showComments)}
-                    title="Click to view/add comments"
+                    onClick={scrollToComments}
+                    title="Jump to comments"
                   >
                     <FontAwesomeIcon icon={faComment} className="me-2" />
                     <span>{article.comments?.length ?? 0}</span>
@@ -264,44 +312,43 @@ export default function ArticleDetailPage() {
                 {article.content}
               </div>
 
-              {showComments && (
-                <div className="mt-5 pt-4 border-top">
-                  <h5 className="fw-bold mb-3">
-                    <FontAwesomeIcon icon={faComment} className="me-2" />
-                    Comments ({article.comments?.length ?? 0})
-                  </h5>
-                  <Form onSubmit={handleCommentSubmit} className="mb-4">
-                    <div className="d-flex gap-2">
-                      <Form.Control
-                        type="text"
-                        placeholder="Write a comment..."
-                        value={commentText}
-                        onChange={(e) => setCommentText(e.target.value)}
-                      />
-                      <Button type="submit" variant="dark" disabled={submittingComment}>
-                        {submittingComment ? 'Posting...' : 'Post'}
-                      </Button>
-                    </div>
-                  </Form>
-                  {article.comments && article.comments.length > 0 ? (
-                    <div className="d-flex flex-column gap-3">
-                      {article.comments.map((c, idx) => (
-                        <div key={c._id || idx} className="p-3 bg-light rounded-3">
-                          <div className="d-flex justify-content-between mb-1">
-                            <strong className="small">{c.user}</strong>
-                            <small className="text-muted">
-                              {new Date(c.createdAt).toLocaleDateString('id-ID')}
-                            </small>
-                          </div>
-                          <p className="mb-0 small">{c.text}</p>
+              {/* COMMENTS SECTION (SELALU TAMPIL) */}
+              <div ref={commentsSectionRef} id="comments-section" className="mt-5 pt-4 border-top">
+                <h5 className="fw-bold mb-3">
+                  <FontAwesomeIcon icon={faComment} className="me-2" />
+                  Comments ({article.comments?.length ?? 0})
+                </h5>
+                <Form onSubmit={handleCommentSubmit} className="mb-4">
+                  <div className="d-flex gap-2">
+                    <Form.Control
+                      type="text"
+                      placeholder="Write a comment..."
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                    />
+                    <Button type="submit" variant="dark" disabled={submittingComment}>
+                      {submittingComment ? 'Posting...' : 'Post'}
+                    </Button>
+                  </div>
+                </Form>
+                {article.comments && article.comments.length > 0 ? (
+                  <div className="d-flex flex-column gap-3">
+                    {article.comments.map((c, idx) => (
+                      <div key={c._id || idx} className="p-3 bg-light rounded-3">
+                        <div className="d-flex justify-content-between mb-1">
+                          <strong className="small">{c.user}</strong>
+                          <small className="text-muted">
+                            {new Date(c.createdAt).toLocaleDateString('id-ID')}
+                          </small>
                         </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-muted small">No comments yet.</p>
-                  )}
-                </div>
-              )}
+                        <p className="mb-0 small">{c.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-muted small">No comments yet.</p>
+                )}
+              </div>
 
               <hr className="my-5" />
 

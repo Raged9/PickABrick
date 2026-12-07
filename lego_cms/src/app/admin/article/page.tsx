@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Container, Table, Button, Badge, Spinner } from 'react-bootstrap';
+import { Container, Table, Button, Badge, Spinner, Row, Col, Card } from 'react-bootstrap';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faEye, faHeart, faComment, faVideo, faImage } from '@fortawesome/free-solid-svg-icons';
+import { faEye, faHeart, faComment, faVideo, faImage, faNewspaper, faChartLine } from '@fortawesome/free-solid-svg-icons';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { isArticleVideo } from '@/component/VideoThumbnailPlayer';
@@ -66,14 +66,92 @@ export default function AdminDashboard() {
 
   if (loading) return <Container className="p-5 text-center"><Spinner animation="border" /></Container>;
 
+  // Hitung total keseluruhan artikel & engagement
+  const totalArticles = articles.length;
+  const publishedCount = articles.filter(a => a.status === 'published').length;
+  const draftCount = totalArticles - publishedCount;
+  const totalViews = articles.reduce((sum, a) => sum + (a.views ?? 0), 0);
+  const totalLikes = articles.reduce((sum, a) => sum + (a.likes ?? 0), 0);
+  const totalComments = articles.reduce((sum, a) => sum + (a.comments?.length ?? 0), 0);
+  const totalEngagement = totalLikes + totalComments;
+  const engagementRate = totalViews > 0 ? ((totalEngagement / totalViews) * 100).toFixed(1) : '0.0';
+
   return (
     <Container className="py-5">
       <div className="d-flex justify-content-between align-items-center mb-4">
-        <h2 className="fw-bold">Admin Dashboard - Articles</h2>
+        <h2 className="fw-bold mb-0">Admin Dashboard - Articles</h2>
         <Link href="/admin/article_new" className="btn btn-primary">
           + Create New Article
         </Link>
       </div>
+
+      {/* Ringkasan Total Keseluruhan Artikel & Engagement */}
+      <Row className="g-3 mb-4 row-cols-1 row-cols-sm-2 row-cols-lg-5">
+        <Col>
+          <Card className="shadow-sm border-0 h-100" style={{ borderLeft: '4px solid #0d6efd' }}>
+            <Card.Body className="p-3">
+              <div className="d-flex justify-content-between align-items-center mb-1">
+                <small className="text-muted fw-bold">TOTAL ARTICLES</small>
+                <FontAwesomeIcon icon={faNewspaper} className="text-primary" />
+              </div>
+              <h3 className="fw-bold mb-1">{totalArticles.toLocaleString('id-ID')}</h3>
+              <small className="text-muted">
+                {publishedCount} Published · {draftCount} Draft
+              </small>
+            </Card.Body>
+          </Card>
+        </Col>
+        <Col>
+          <Card className="shadow-sm border-0 h-100" style={{ borderLeft: '4px solid #0dcaf0' }}>
+            <Card.Body className="p-3">
+              <div className="d-flex justify-content-between align-items-center mb-1">
+                <small className="text-muted fw-bold">TOTAL VIEWS</small>
+                <FontAwesomeIcon icon={faEye} className="text-info" />
+              </div>
+              <h3 className="fw-bold mb-1">{totalViews.toLocaleString('id-ID')}</h3>
+              <small className="text-muted">All articles combined</small>
+            </Card.Body>
+          </Card>
+        </Col>
+        <Col>
+          <Card className="shadow-sm border-0 h-100" style={{ borderLeft: '4px solid #dc3545' }}>
+            <Card.Body className="p-3">
+              <div className="d-flex justify-content-between align-items-center mb-1">
+                <small className="text-muted fw-bold">TOTAL LIKES</small>
+                <FontAwesomeIcon icon={faHeart} className="text-danger" />
+              </div>
+              <h3 className="fw-bold mb-1">{totalLikes.toLocaleString('id-ID')}</h3>
+              <small className="text-muted">User appreciations</small>
+            </Card.Body>
+          </Card>
+        </Col>
+        <Col>
+          <Card className="shadow-sm border-0 h-100" style={{ borderLeft: '4px solid #ffc107' }}>
+            <Card.Body className="p-3">
+              <div className="d-flex justify-content-between align-items-center mb-1">
+                <small className="text-muted fw-bold">TOTAL COMMENTS</small>
+                <FontAwesomeIcon icon={faComment} className="text-warning" />
+              </div>
+              <h3 className="fw-bold mb-1">{totalComments.toLocaleString('id-ID')}</h3>
+              <small className="text-muted">Reader discussions</small>
+            </Card.Body>
+          </Card>
+        </Col>
+        <Col>
+          <Card className="shadow-sm border-0 h-100" style={{ borderLeft: '4px solid #198754' }}>
+            <Card.Body className="p-3">
+              <div className="d-flex justify-content-between align-items-center mb-1">
+                <small className="text-muted fw-bold">ENGAGEMENT</small>
+                <FontAwesomeIcon icon={faChartLine} className="text-success" />
+              </div>
+              <h3 className="fw-bold mb-1">{totalEngagement.toLocaleString('id-ID')}</h3>
+              <small className="text-muted">
+                Rate: <strong>{engagementRate}%</strong> of views
+              </small>
+            </Card.Body>
+          </Card>
+        </Col>
+      </Row>
 
       <div className="card shadow-sm border-0">
         <div className="card-body p-0">
